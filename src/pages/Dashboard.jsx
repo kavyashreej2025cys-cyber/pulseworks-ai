@@ -1,135 +1,611 @@
-
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import {
-  Home,
   LayoutDashboard,
+  ClipboardList,
+  PlusCircle,
+  FolderKanban,
+  Users,
   LogOut,
   Bell,
-  ClipboardList,
+  Menu,
+  X,
+  Search,
+  Trash2,
+  Pencil,
   CheckCircle,
   Clock,
-  FolderKanban,
-  Plus,
-  Trash2,
-  Calendar,
-  X,
+  Circle,
+  UserPlus,
+  BriefcaseBusiness,
 } from "lucide-react";
 
-// ZOD VALIDATION SCHEMA
+/* -------------------- DATE VALIDATION -------------------- */
+
+const getTodayDate = () => {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+};
+
+const isValidCalendarDate = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+
+  return (
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+};
+
+/* -------------------- ZOD SCHEMAS -------------------- */
+
+const dueDateSchema = z
+  .string()
+  .min(1, "Due date is required")
+  .refine(isValidCalendarDate, "Please enter a valid date")
+  .refine(
+    (date) => date >= getTodayDate(),
+    "Past dates are not allowed"
+  );
+
 const taskSchema = z.object({
   title: z
     .string()
     .trim()
-    .min(3, "Task title must contain at least 3 characters"),
+    .min(3, "Task title must contain at least 3 characters")
+    .max(80, "Task title cannot exceed 80 characters"),
 
   description: z
     .string()
-    .trim()
-    .min(1, "Description is required"),
+    .max(300, "Description cannot exceed 300 characters"),
 
-  assignedEmployee: z
-    .string()
-    .min(1, "Please select an employee"),
-
-  priority: z
-    .string()
-    .refine(
-      (value) => ["Low", "Medium", "High"].includes(value),
-      "Please select a valid priority"
-    ),
-
-  dueDate: z
-    .string()
-    .min(1, "Due date is required")
-    .refine((date) => {
-      const parsedDate = new Date(`${date}T00:00:00`);
-
-      return (
-        /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-        !Number.isNaN(parsedDate.getTime()) &&
-        parsedDate.toISOString().slice(0, 10) === date
-      );
-    }, "Please select a valid due date"),
-
-  status: z
-    .string()
-    .refine(
-      (value) =>
-        ["Pending", "In Progress", "Completed"].includes(value),
-      "Please select a valid task status"
-    ),
+  priority: z.enum(["Low", "Medium", "High"]),
+  status: z.enum(["Pending", "In Progress", "Completed"]),
+  dueDate: dueDateSchema,
+  projectId: z.string(),
 });
+
+const employeeSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(3, "Name must contain at least 3 characters")
+    .max(60, "Name cannot exceed 60 characters"),
+
+  email: z
+    .string()
+    .trim()
+    .email("Please enter a valid email address"),
+
+  role: z.string().min(1, "Please select an employee role"),
+});
+
+const projectSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(3, "Project name must contain at least 3 characters")
+    .max(80, "Project name cannot exceed 80 characters"),
+
+  description: z
+    .string()
+    .max(300, "Description cannot exceed 300 characters"),
+
+  dueDate: dueDateSchema,
+});
+
+/* -------------------- STORAGE -------------------- */
+
+const initialEmployees = [
+  {
+    id: 1,
+    name: "John Smith",
+    email: "john@example.com",
+    role: "Developer",
+  },
+  {
+    id: 2,
+    name: "Sarah Wilson",
+    email: "sarah@example.com",
+    role: "Designer",
+  },
+];
+
+const getStoredData = (key, fallback) => {
+  try {
+    const savedData = localStorage.getItem(key);
+    return savedData ? JSON.parse(savedData) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+/* -------------------- SMALL REUSABLE COMPONENTS -------------------- */
+
+function ErrorMessage({ children }) {
+  if (!children) return null;
+
+  return (
+    <p className="mt-1 text-sm text-red-500" role="alert">
+      {children}
+    </p>
+  );
+}
 
 function Dashboard() {
   const navigate = useNavigate();
 
-  // TASK STATE
-  const [tasks, setTasks] = useState([]);
-  const [showForm, setShowForm] = useState(false);
+  /* -------------------- MAIN STATE -------------------- */
 
-  // REACT HOOK FORM
+  const [activePage, setActivePage] = useState("Dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const [employees, setEmployees] = useState(() =>
+    getStoredData("pw_employees", initialEmployees)
+  );
+
+  const [tasks, setTasks] = useState(() =>
+    getStoredData("pw_tasks", [])
+  );
+
+  const [projects, setProjects] = useState(() =>
+    getStoredData("pw_projects", [])
+  );
+
+  const [taskFilter, setTaskFilter] = useState("All");
+  const [searchTerm, setSearchTerm] = useState("");
+
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [editingProjectId, setEditingProjectId] = useState(null);
+
+  const [message, setMessage] = useState("");
+
+  /* -------------------- SAVE DATA -------------------- */
+
+  useEffect(() => {
+    localStorage.setItem("pw_employees", JSON.stringify(employees));
+  }, [employees]);
+
+  useEffect(() => {
+    localStorage.setItem("pw_tasks", JSON.stringify(tasks));
+  }, [tasks]);
+
+  useEffect(() => {
+    localStorage.setItem("pw_projects", JSON.stringify(projects));
+  }, [projects]);
+
+  /* -------------------- REACT HOOK FORM: CREATE TASK -------------------- */
+
   const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors },
+    register: registerTask,
+    handleSubmit: handleTaskSubmit,
+    reset: resetTask,
+    formState: { errors: taskErrors },
   } = useForm({
     resolver: zodResolver(taskSchema),
     defaultValues: {
       title: "",
       description: "",
-      assignedEmployee: "",
       priority: "Medium",
-      dueDate: "",
       status: "Pending",
+      dueDate: "",
+      projectId: "",
     },
+    mode: "onSubmit",
   });
 
-  // LOGOUT
+  /* -------------------- REACT HOOK FORM: EDIT TASK -------------------- */
+
+  const {
+    register: registerEditTask,
+    handleSubmit: handleEditTaskSubmit,
+    reset: resetEditTask,
+    formState: { errors: editTaskErrors },
+  } = useForm({
+    resolver: zodResolver(taskSchema),
+    defaultValues: {
+      title: "",
+      description: "",
+      priority: "Medium",
+      status: "Pending",
+      dueDate: "",
+      projectId: "",
+    },
+    mode: "onSubmit",
+  });
+
+  /* -------------------- REACT HOOK FORM: EMPLOYEE -------------------- */
+
+  const {
+    register: registerEmployee,
+    handleSubmit: handleEmployeeSubmit,
+    reset: resetEmployee,
+    formState: { errors: employeeErrors },
+  } = useForm({
+    resolver: zodResolver(employeeSchema),
+    defaultValues: {
+      name: "",
+      email: "",
+      role: "",
+    },
+    mode: "onSubmit",
+  });
+
+  /* -------------------- REACT HOOK FORM: CREATE PROJECT -------------------- */
+
+  const {
+    register: registerProject,
+    handleSubmit: handleProjectSubmit,
+    reset: resetProject,
+    formState: { errors: projectErrors },
+  } = useForm({
+    resolver: zodResolver(projectSchema),
+    defaultValues: {
+      name: "",
+      description: "",
+      dueDate: "",
+    },
+    mode: "onSubmit",
+  });
+
+  /* -------------------- REACT HOOK FORM: EDIT PROJECT -------------------- */
+
+  const {
+    register: registerEditProject,
+    handleSubmit: handleEditProjectSubmit,
+    reset: resetEditProject,
+    formState: { errors: editProjectErrors },
+  } = useForm({
+    resolver: zodResolver(projectSchema),
+    defaultValues: {
+      name: "",
+      description: "",
+      dueDate: "",
+    },
+    mode: "onSubmit",
+  });
+
+  /* -------------------- STYLES -------------------- */
+
+  const inputStyle =
+    "w-full rounded-lg border border-[#9BA685] bg-white px-3 py-2.5 text-sm text-[#455230] outline-none focus:border-[#637545] focus:ring-2 focus:ring-[#9BA685]/30";
+
+  const labelStyle =
+    "mb-1.5 block text-sm font-medium text-[#455230]";
+
+  const primaryButton =
+    "rounded-lg bg-[#637545] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#455230]";
+
+  const secondaryButton =
+    "rounded-lg border border-[#9BA685] px-4 py-2 text-sm font-medium text-[#455230] transition hover:bg-[#EBEBD8]";
+
+  const cardStyle =
+    "rounded-xl border border-[#9BA685]/50 bg-white p-5 shadow-sm";
+
+  /* -------------------- COMMON FUNCTIONS -------------------- */
+
+  const showMessage = (text) => {
+    setMessage(text);
+    window.setTimeout(() => setMessage(""), 3000);
+  };
+
+  const changePage = (page) => {
+    setActivePage(page);
+    setSidebarOpen(false);
+    setSearchTerm("");
+  };
+
   const handleLogout = () => {
     navigate("/");
   };
 
-  // FORM SUBMISSION
-  const onSubmit = (data) => {
-    console.log("New Task Submitted:", data);
+  const getEmployeeName = (id) => {
+    const employee = employees.find((item) => item.id === id);
+    return employee ? employee.name : "Unknown employee";
+  };
 
+  const getProjectName = (id) => {
+    const project = projects.find(
+      (item) => String(item.id) === String(id)
+    );
+
+    return project ? project.name : "No project";
+  };
+
+  const statusStyle = (status) => {
+    if (status === "Completed") {
+      return "bg-green-100 text-green-800";
+    }
+
+    if (status === "In Progress") {
+      return "bg-yellow-100 text-yellow-800";
+    }
+
+    return "bg-gray-100 text-gray-700";
+  };
+
+  /* -------------------- TASK FUNCTIONS -------------------- */
+
+  const createTask = (data) => {
     const newTask = {
       id: Date.now(),
       ...data,
+      assignedTo: [],
+      createdAt: new Date().toLocaleDateString(),
     };
 
-    setTasks((prevTasks) => [...prevTasks, newTask]);
+    setTasks((previousTasks) => [...previousTasks, newTask]);
 
-    reset();
-    setShowForm(false);
+    resetTask();
+    showMessage("Task created successfully!");
+    changePage("Tasks");
   };
 
-  // DELETE TASK
-  const deleteTask = (id) => {
-    setTasks((prevTasks) =>
-      prevTasks.filter((task) => task.id !== id)
+  const openEditTask = (task) => {
+    setEditingTaskId(task.id);
+
+    resetEditTask({
+      title: task.title,
+      description: task.description || "",
+      priority: task.priority,
+      status: task.status,
+      dueDate: task.dueDate,
+      projectId: task.projectId
+        ? String(task.projectId)
+        : "",
+    });
+  };
+
+  const saveTaskEdit = (data) => {
+    setTasks((previousTasks) =>
+      previousTasks.map((task) =>
+        task.id === editingTaskId
+          ? { ...task, ...data }
+          : task
+      )
+    );
+
+    setEditingTaskId(null);
+    showMessage("Task updated successfully!");
+  };
+
+  const updateTaskStatus = (id, status) => {
+    setTasks((previousTasks) =>
+      previousTasks.map((task) =>
+        task.id === id ? { ...task, status } : task
+      )
     );
   };
 
-  // UPDATE TASK STATUS
-  const updateStatus = (id, newStatus) => {
-    setTasks((prevTasks) =>
-      prevTasks.map((task) =>
-        task.id === id
-          ? { ...task, status: newStatus }
+  const deleteTask = (id) => {
+    if (!window.confirm("Are you sure you want to delete this task?")) {
+      return;
+    }
+
+    setTasks((previousTasks) =>
+      previousTasks.filter((task) => task.id !== id)
+    );
+
+    showMessage("Task deleted successfully!");
+  };
+
+  const assignTaskMember = (taskId, employeeId) => {
+    if (!employeeId) return;
+
+    const numericId = Number(employeeId);
+
+    setTasks((previousTasks) =>
+      previousTasks.map((task) => {
+        if (task.id !== taskId) return task;
+
+        const assignedTo = task.assignedTo || [];
+
+        if (assignedTo.includes(numericId)) return task;
+
+        return {
+          ...task,
+          assignedTo: [...assignedTo, numericId],
+        };
+      })
+    );
+
+    showMessage("Member assigned to task!");
+  };
+
+  const removeTaskMember = (taskId, employeeId) => {
+    setTasks((previousTasks) =>
+      previousTasks.map((task) =>
+        task.id === taskId
+          ? {
+              ...task,
+              assignedTo: (task.assignedTo || []).filter(
+                (id) => id !== employeeId
+              ),
+            }
           : task
       )
     );
   };
 
-  // DASHBOARD STATISTICS
-  const totalTasks = tasks.length;
+  /* -------------------- EMPLOYEE FUNCTIONS -------------------- */
+
+  const createEmployee = (data) => {
+    const emailExists = employees.some(
+      (employee) =>
+        employee.email.toLowerCase() === data.email.toLowerCase()
+    );
+
+    if (emailExists) {
+      showMessage("This email is already registered.");
+      return;
+    }
+
+    const newEmployee = {
+      id: Date.now(),
+      ...data,
+    };
+
+    setEmployees((previousEmployees) => [
+      ...previousEmployees,
+      newEmployee,
+    ]);
+
+    resetEmployee();
+    showMessage("Employee added successfully!");
+  };
+
+  const deleteEmployee = (id) => {
+    if (!window.confirm("Remove this employee?")) return;
+
+    setEmployees((previousEmployees) =>
+      previousEmployees.filter((employee) => employee.id !== id)
+    );
+
+    setTasks((previousTasks) =>
+      previousTasks.map((task) => ({
+        ...task,
+        assignedTo: (task.assignedTo || []).filter(
+          (employeeId) => employeeId !== id
+        ),
+      }))
+    );
+
+    setProjects((previousProjects) =>
+      previousProjects.map((project) => ({
+        ...project,
+        assignedTo: (project.assignedTo || []).filter(
+          (employeeId) => employeeId !== id
+        ),
+      }))
+    );
+
+    showMessage("Employee removed successfully!");
+  };
+
+  /* -------------------- PROJECT FUNCTIONS -------------------- */
+
+  const createProject = (data) => {
+    const newProject = {
+      id: Date.now(),
+      ...data,
+      assignedTo: [],
+      createdAt: new Date().toLocaleDateString(),
+    };
+
+    setProjects((previousProjects) => [
+      ...previousProjects,
+      newProject,
+    ]);
+
+    resetProject();
+    showMessage("Project created successfully!");
+    changePage("Projects");
+  };
+
+  const openEditProject = (project) => {
+    setEditingProjectId(project.id);
+
+    resetEditProject({
+      name: project.name,
+      description: project.description || "",
+      dueDate: project.dueDate,
+    });
+  };
+
+  const saveProjectEdit = (data) => {
+    setProjects((previousProjects) =>
+      previousProjects.map((project) =>
+        project.id === editingProjectId
+          ? { ...project, ...data }
+          : project
+      )
+    );
+
+    setEditingProjectId(null);
+    showMessage("Project updated successfully!");
+  };
+
+  const deleteProject = (id) => {
+    if (!window.confirm("Are you sure you want to delete this project?")) {
+      return;
+    }
+
+    setProjects((previousProjects) =>
+      previousProjects.filter((project) => project.id !== id)
+    );
+
+    setTasks((previousTasks) =>
+      previousTasks.map((task) =>
+        String(task.projectId) === String(id)
+          ? { ...task, projectId: "" }
+          : task
+      )
+    );
+
+    showMessage("Project deleted successfully!");
+  };
+
+  const assignProjectMember = (projectId, employeeId) => {
+    if (!employeeId) return;
+
+    const numericId = Number(employeeId);
+
+    setProjects((previousProjects) =>
+      previousProjects.map((project) => {
+        if (project.id !== projectId) return project;
+
+        const assignedTo = project.assignedTo || [];
+
+        if (assignedTo.includes(numericId)) return project;
+
+        return {
+          ...project,
+          assignedTo: [...assignedTo, numericId],
+        };
+      })
+    );
+
+    showMessage("Member added to project!");
+  };
+
+  const removeProjectMember = (projectId, employeeId) => {
+    setProjects((previousProjects) =>
+      previousProjects.map((project) =>
+        project.id === projectId
+          ? {
+              ...project,
+              assignedTo: (project.assignedTo || []).filter(
+                (id) => id !== employeeId
+              ),
+            }
+          : project
+      )
+    );
+  };
+
+  /* -------------------- TASK FILTERING -------------------- */
+
+  const filteredTasks = tasks.filter((task) => {
+    const matchesFilter =
+      taskFilter === "All" || task.status === taskFilter;
+
+    const matchesSearch = task.title
+      .toLowerCase()
+      .includes(searchTerm.toLowerCase());
+
+    return matchesFilter && matchesSearch;
+  });
 
   const completedTasks = tasks.filter(
     (task) => task.status === "Completed"
@@ -143,499 +619,1217 @@ function Dashboard() {
     (task) => task.status === "In Progress"
   ).length;
 
-  const stats = [
-    {
-      title: "Total Projects",
-      value: 0,
-      icon: FolderKanban,
-    },
-    {
-      title: "Total Tasks",
-      value: totalTasks,
-      icon: ClipboardList,
-    },
-    {
-      title: "Completed Tasks",
-      value: completedTasks,
-      icon: CheckCircle,
-    },
-    {
-      title: "Pending Tasks",
-      value: pendingTasks,
-      icon: Clock,
-    },
+  /* -------------------- SIDEBAR MENU -------------------- */
+
+  const menuItems = [
+    { name: "Dashboard", icon: LayoutDashboard },
+    { name: "Tasks", icon: ClipboardList },
+    { name: "Create Task", icon: PlusCircle },
+    { name: "Projects", icon: FolderKanban },
+    { name: "Create Project", icon: BriefcaseBusiness },
+    { name: "Employees", icon: Users },
   ];
 
-  // COMMON STYLES
-  const inputStyle =
-    "w-full p-3 rounded-lg border border-[#9BA685] bg-white outline-none focus:ring-2 focus:ring-[#637545]";
+  /* -------------------- TASK CARD -------------------- */
 
-  const errorStyle = "text-red-600 text-sm mt-1";
+  const TaskCard = ({ task }) => (
+    <div className={cardStyle}>
+      <div className="flex flex-col justify-between gap-3 sm:flex-row">
+        <div className="min-w-0 flex-1">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold text-[#455230]">
+              {task.title}
+            </h3>
 
-  return (
-    <div className="min-h-screen bg-[#EBEBD8]">
-
-      {/* NAVBAR */}
-      <nav className="bg-white shadow-sm px-6 md:px-10 py-4">
-
-        <div className="max-w-7xl mx-auto flex justify-between items-center">
-
-          {/* LOGO */}
-          <Link
-            to="/"
-            className="text-xl md:text-2xl font-bold text-[#455230]"
-          >
-            PulseWorks <span className="text-[#637545]">AI</span>
-          </Link>
-
-          {/* NAVIGATION LINKS */}
-          <div className="flex items-center gap-3 md:gap-6">
-
-            <Link
-              to="/"
-              className="flex items-center gap-2 text-[#455230] hover:text-[#637545] font-medium transition"
+            <span
+              className={`rounded-full px-2.5 py-1 text-xs ${statusStyle(
+                task.status
+              )}`}
             >
-              <Home size={18} />
-              <span className="hidden sm:inline">Home</span>
-            </Link>
-
-            <span className="flex items-center gap-2 text-[#637545] font-semibold">
-              <LayoutDashboard size={18} />
-              <span className="hidden sm:inline">Dashboard</span>
+              {task.status}
             </span>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="flex items-center gap-2 bg-[#637545] text-white px-3 md:px-4 py-2 rounded-lg hover:bg-[#455230] transition"
-            >
-              <LogOut size={18} />
-              <span>Logout</span>
-            </button>
-
           </div>
 
+          <p className="mb-3 text-sm text-gray-600">
+            {task.description || "No description provided."}
+          </p>
+
+          <div className="flex flex-wrap gap-3 text-xs text-gray-500">
+            <span>Priority: {task.priority}</span>
+            <span>Due: {task.dueDate}</span>
+            {task.projectId && (
+              <span>Project: {getProjectName(task.projectId)}</span>
+            )}
+          </div>
         </div>
 
-      </nav>
-
-      {/* MAIN CONTENT */}
-      <main className="max-w-7xl mx-auto p-5 md:p-8">
-
-        {/* WELCOME HEADER */}
-        <div className="flex justify-between items-center mb-8">
-
-          <div>
-            <h2 className="text-2xl md:text-3xl font-bold text-[#455230]">
-              Dashboard Overview
-            </h2>
-
-            <p className="text-gray-600 mt-2">
-              Welcome back! Here's your workspace overview.
-            </p>
-          </div>
+        <div className="flex items-start gap-2">
+          <button
+            type="button"
+            onClick={() => openEditTask(task)}
+            className="rounded-lg p-2 text-[#637545] hover:bg-[#EBEBD8]"
+            title="Edit task"
+          >
+            <Pencil size={17} />
+          </button>
 
           <button
             type="button"
-            className="p-3 bg-white rounded-lg text-[#637545] shadow-sm"
-            aria-label="Notifications"
+            onClick={() => deleteTask(task.id)}
+            className="rounded-lg p-2 text-red-500 hover:bg-red-50"
+            title="Delete task"
           >
-            <Bell size={21} />
+            <Trash2 size={17} />
           </button>
-
         </div>
+      </div>
 
-        {/* STATISTICS CARDS */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-8">
+      <div className="mt-4 border-t border-[#EBEBD8] pt-3">
+        <label className={labelStyle}>Update status</label>
 
-          {stats.map((stat, index) => {
-            const Icon = stat.icon;
+        <select
+          value={task.status}
+          onChange={(e) =>
+            updateTaskStatus(task.id, e.target.value)
+          }
+          className={`${inputStyle} max-w-xs`}
+        >
+          <option>Pending</option>
+          <option>In Progress</option>
+          <option>Completed</option>
+        </select>
 
-            return (
-              <div
-                key={index}
-                className="bg-white p-5 rounded-xl shadow-sm"
+        <div className="mt-3">
+          <p className="mb-2 text-sm font-medium text-[#455230]">
+            Assigned members
+          </p>
+
+          <div className="mb-2 flex flex-wrap gap-2">
+            {(task.assignedTo || []).map((id) => (
+              <span
+                key={id}
+                className="flex items-center gap-1 rounded-full bg-[#EBEBD8] px-3 py-1 text-xs text-[#455230]"
               >
+                {getEmployeeName(id)}
 
-                <div className="flex justify-between items-center">
+                <button
+                  type="button"
+                  onClick={() => removeTaskMember(task.id, id)}
+                  className="ml-1 text-red-500"
+                  title="Remove member"
+                >
+                  <X size={13} />
+                </button>
+              </span>
+            ))}
 
-                  <div>
-                    <p className="text-gray-500 text-sm">
-                      {stat.title}
-                    </p>
+            {(!task.assignedTo || task.assignedTo.length === 0) && (
+              <span className="text-xs text-gray-500">
+                No members assigned yet.
+              </span>
+            )}
+          </div>
 
-                    <h3 className="text-3xl font-bold text-[#455230] mt-2">
-                      {stat.value}
-                    </h3>
+          <select
+            defaultValue=""
+            onChange={(e) => {
+              assignTaskMember(task.id, e.target.value);
+              e.target.value = "";
+            }}
+            className={`${inputStyle} max-w-xs`}
+          >
+            <option value="">+ Assign a member</option>
+
+            {employees
+              .filter(
+                (employee) =>
+                  !(task.assignedTo || []).includes(employee.id)
+              )
+              .map((employee) => (
+                <option key={employee.id} value={employee.id}>
+                  {employee.name}
+                </option>
+              ))}
+          </select>
+        </div>
+      </div>
+    </div>
+  );
+
+  /* -------------------- PAGE CONTENT -------------------- */
+
+  const renderContent = () => {
+    switch (activePage) {
+      /* -------- DASHBOARD -------- */
+
+      case "Dashboard":
+        return (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold text-[#455230]">
+                Dashboard Overview
+              </h1>
+              <p className="mt-1 text-sm text-gray-600">
+                Welcome back! Here's what's happening in your workspace.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                {
+                  title: "Total Tasks",
+                  value: tasks.length,
+                  icon: ClipboardList,
+                },
+                {
+                  title: "Completed",
+                  value: completedTasks,
+                  icon: CheckCircle,
+                },
+                {
+                  title: "In Progress",
+                  value: inProgressTasks,
+                  icon: Clock,
+                },
+                {
+                  title: "Pending",
+                  value: pendingTasks,
+                  icon: Circle,
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+
+                return (
+                  <div key={item.title} className={cardStyle}>
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm text-gray-600">
+                        {item.title}
+                      </p>
+                      <Icon className="text-[#637545]" size={21} />
+                    </div>
+
+                    <h2 className="mt-3 text-3xl font-bold text-[#455230]">
+                      {item.value}
+                    </h2>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <div className={cardStyle}>
+                <h2 className="mb-4 font-semibold text-[#455230]">
+                  Workspace Summary
+                </h2>
+
+                <div className="space-y-4">
+                  <div className="flex justify-between">
+                    <span className="text-sm text-gray-600">
+                      Employees
+                    </span>
+                    <span className="font-semibold">
+                      {employees.length}
+                    </span>
                   </div>
 
-                  <div className="bg-[#EBEBD8] p-3 rounded-lg">
-                    <Icon
-                      size={24}
-                      className="text-[#637545]"
-                    />
+                  <div className="flex justify-between">
+                    <span className="text-sm text-gray-600">
+                      Projects
+                    </span>
+                    <span className="font-semibold">
+                      {projects.length}
+                    </span>
                   </div>
 
+                  <div className="flex justify-between">
+                    <span className="text-sm text-gray-600">
+                      Tasks
+                    </span>
+                    <span className="font-semibold">
+                      {tasks.length}
+                    </span>
+                  </div>
                 </div>
 
+                <button
+                  onClick={() => changePage("Create Task")}
+                  className={`${primaryButton} mt-5 w-full`}
+                >
+                  + Create New Task
+                </button>
               </div>
-            );
-          })}
 
-        </div>
+              <div className={cardStyle}>
+                <h2 className="mb-4 font-semibold text-[#455230]">
+                  Recent Tasks
+                </h2>
 
-        {/* MY TASKS SECTION */}
-        <div className="bg-white rounded-xl p-5 md:p-6 shadow-sm">
+                {tasks.length === 0 ? (
+                  <p className="text-sm text-gray-500">
+                    No tasks created yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {[...tasks].slice(-4).reverse().map((task) => (
+                      <div
+                        key={task.id}
+                        className="flex items-center justify-between gap-3 border-b border-[#EBEBD8] pb-3 last:border-0"
+                      >
+                        <div>
+                          <p className="text-sm font-medium text-[#455230]">
+                            {task.title}
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            Due: {task.dueDate}
+                          </p>
+                        </div>
 
-          {/* SECTION HEADER */}
-          <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-6">
+                        <span
+                          className={`rounded-full px-2 py-1 text-xs ${statusStyle(
+                            task.status
+                          )}`}
+                        >
+                          {task.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  onClick={() => changePage("Tasks")}
+                  className="mt-3 text-sm font-medium text-[#637545] hover:underline"
+                >
+                  View all tasks →
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+
+      /* -------- TASK LIST -------- */
+
+      case "Tasks":
+        return (
+          <div className="space-y-5">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <h1 className="text-2xl font-bold text-[#455230]">
+                  Tasks
+                </h1>
+                <p className="mt-1 text-sm text-gray-600">
+                  Manage and track your team's tasks.
+                </p>
+              </div>
+
+              <button
+                onClick={() => changePage("Create Task")}
+                className={primaryButton}
+              >
+                + Create Task
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="relative flex-1">
+                <Search
+                  size={17}
+                  className="absolute left-3 top-3 text-gray-400"
+                />
+
+                <input
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search tasks..."
+                  className={`${inputStyle} pl-10`}
+                />
+              </div>
+
+              <select
+                value={taskFilter}
+                onChange={(e) => setTaskFilter(e.target.value)}
+                className={`${inputStyle} sm:w-52`}
+              >
+                <option value="All">All Tasks</option>
+                <option value="Pending">Pending</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Completed">Completed</option>
+              </select>
+            </div>
+
+            <p className="text-sm text-gray-500">
+              Showing {filteredTasks.length} task(s)
+            </p>
+
+            {filteredTasks.length === 0 ? (
+              <div className={`${cardStyle} py-12 text-center`}>
+                <ClipboardList
+                  size={35}
+                  className="mx-auto mb-3 text-[#9BA685]"
+                />
+
+                <h3 className="font-semibold text-[#455230]">
+                  No tasks found
+                </h3>
+
+                <p className="mt-1 text-sm text-gray-500">
+                  Try changing the filter or create a new task.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredTasks.map((task) => (
+                  <TaskCard key={task.id} task={task} />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+
+      /* -------- CREATE TASK -------- */
+
+      case "Create Task":
+        return (
+          <div className="max-w-3xl space-y-5">
+            <div>
+              <h1 className="text-2xl font-bold text-[#455230]">
+                Create New Task
+              </h1>
+
+              <p className="mt-1 text-sm text-gray-600">
+                Add a task to your workspace. You can assign members later.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleTaskSubmit(createTask)}
+              noValidate
+              className={`${cardStyle} space-y-4`}
+            >
+              <div>
+                <label className={labelStyle}>Task Title *</label>
+
+                <input
+                  {...registerTask("title")}
+                  placeholder="Enter task title"
+                  className={inputStyle}
+                />
+
+                <ErrorMessage>{taskErrors.title?.message}</ErrorMessage>
+              </div>
+
+              <div>
+                <label className={labelStyle}>Description</label>
+
+                <textarea
+                  {...registerTask("description")}
+                  placeholder="Describe the task"
+                  rows="3"
+                  className={inputStyle}
+                />
+
+                <ErrorMessage>
+                  {taskErrors.description?.message}
+                </ErrorMessage>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={labelStyle}>Priority</label>
+
+                  <select
+                    {...registerTask("priority")}
+                    className={inputStyle}
+                  >
+                    <option value="Low">Low</option>
+                    <option value="Medium">Medium</option>
+                    <option value="High">High</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className={labelStyle}>Status</label>
+
+                  <select
+                    {...registerTask("status")}
+                    className={inputStyle}
+                  >
+                    <option value="Pending">Pending</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="Completed">Completed</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={labelStyle}>Due Date *</label>
+
+                  <input
+                    type="date"
+                    min={getTodayDate()}
+                    {...registerTask("dueDate")}
+                    className={inputStyle}
+                  />
+
+                  <ErrorMessage>
+                    {taskErrors.dueDate?.message}
+                  </ErrorMessage>
+                </div>
+
+                <div>
+                  <label className={labelStyle}>Project</label>
+
+                  <select
+                    {...registerTask("projectId")}
+                    className={inputStyle}
+                  >
+                    <option value="">No project</option>
+
+                    {projects.map((project) => (
+                      <option key={project.id} value={String(project.id)}>
+                        {project.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <p className="text-xs text-gray-500">
+                You can assign employees to this task after creating it.
+              </p>
+
+              <button type="submit" className={primaryButton}>
+                Create Task
+              </button>
+            </form>
+          </div>
+        );
+
+      /* -------- PROJECTS -------- */
+
+      case "Projects":
+        return (
+          <div className="space-y-5">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <h1 className="text-2xl font-bold text-[#455230]">
+                  Projects
+                </h1>
+
+                <p className="mt-1 text-sm text-gray-600">
+                  View projects and manage their team members.
+                </p>
+              </div>
+
+              <button
+                onClick={() => changePage("Create Project")}
+                className={primaryButton}
+              >
+                + Create Project
+              </button>
+            </div>
+
+            {projects.length === 0 ? (
+              <div className={`${cardStyle} py-12 text-center`}>
+                <FolderKanban
+                  size={35}
+                  className="mx-auto mb-3 text-[#9BA685]"
+                />
+
+                <h3 className="font-semibold text-[#455230]">
+                  No projects yet
+                </h3>
+
+                <p className="mt-1 text-sm text-gray-500">
+                  Create your first project to get started.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {projects.map((project) => (
+                  <div key={project.id} className={cardStyle}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold text-[#455230]">
+                          {project.name}
+                        </h3>
+
+                        <p className="mt-1 text-sm text-gray-600">
+                          {project.description || "No description provided."}
+                        </p>
+                      </div>
+
+                      <div className="flex gap-1">
+                        <button
+                          onClick={() => openEditProject(project)}
+                          className="rounded-lg p-2 text-[#637545] hover:bg-[#EBEBD8]"
+                          title="Edit project"
+                        >
+                          <Pencil size={17} />
+                        </button>
+
+                        <button
+                          onClick={() => deleteProject(project.id)}
+                          className="rounded-lg p-2 text-red-500 hover:bg-red-50"
+                          title="Delete project"
+                        >
+                          <Trash2 size={17} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="mt-3 text-xs text-gray-500">
+                      Due date: {project.dueDate}
+                    </p>
+
+                    <div className="mt-4 border-t border-[#EBEBD8] pt-3">
+                      <p className="mb-2 text-sm font-medium text-[#455230]">
+                        Team members
+                      </p>
+
+                      <div className="mb-3 flex flex-wrap gap-2">
+                        {(project.assignedTo || []).map((id) => (
+                          <span
+                            key={id}
+                            className="flex items-center gap-1 rounded-full bg-[#EBEBD8] px-3 py-1 text-xs text-[#455230]"
+                          >
+                            {getEmployeeName(id)}
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                removeProjectMember(project.id, id)
+                              }
+                              className="ml-1 text-red-500"
+                              title="Remove member"
+                            >
+                              <X size={13} />
+                            </button>
+                          </span>
+                        ))}
+
+                        {(!project.assignedTo ||
+                          project.assignedTo.length === 0) && (
+                          <span className="text-xs text-gray-500">
+                            No members assigned.
+                          </span>
+                        )}
+                      </div>
+
+                      <select
+                        defaultValue=""
+                        onChange={(e) => {
+                          assignProjectMember(project.id, e.target.value);
+                          e.target.value = "";
+                        }}
+                        className={inputStyle}
+                      >
+                        <option value="">+ Add project member</option>
+
+                        {employees
+                          .filter(
+                            (employee) =>
+                              !(project.assignedTo || []).includes(
+                                employee.id
+                              )
+                          )
+                          .map((employee) => (
+                            <option key={employee.id} value={employee.id}>
+                              {employee.name}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+
+      /* -------- CREATE PROJECT -------- */
+
+      case "Create Project":
+        return (
+          <div className="max-w-3xl space-y-5">
+            <div>
+              <h1 className="text-2xl font-bold text-[#455230]">
+                Create New Project
+              </h1>
+
+              <p className="mt-1 text-sm text-gray-600">
+                Add a project and manage its members afterwards.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleProjectSubmit(createProject)}
+              noValidate
+              className={`${cardStyle} space-y-4`}
+            >
+              <div>
+                <label className={labelStyle}>Project Name *</label>
+
+                <input
+                  {...registerProject("name")}
+                  placeholder="Enter project name"
+                  className={inputStyle}
+                />
+
+                <ErrorMessage>
+                  {projectErrors.name?.message}
+                </ErrorMessage>
+              </div>
+
+              <div>
+                <label className={labelStyle}>Description</label>
+
+                <textarea
+                  {...registerProject("description")}
+                  placeholder="Describe your project"
+                  rows="3"
+                  className={inputStyle}
+                />
+
+                <ErrorMessage>
+                  {projectErrors.description?.message}
+                </ErrorMessage>
+              </div>
+
+              <div>
+                <label className={labelStyle}>Due Date *</label>
+
+                <input
+                  type="date"
+                  min={getTodayDate()}
+                  {...registerProject("dueDate")}
+                  className={inputStyle}
+                />
+
+                <ErrorMessage>
+                  {projectErrors.dueDate?.message}
+                </ErrorMessage>
+              </div>
+
+              <p className="text-xs text-gray-500">
+                You can add employees to this project after creating it.
+              </p>
+
+              <button type="submit" className={primaryButton}>
+                Create Project
+              </button>
+            </form>
+          </div>
+        );
+
+      /* -------- EMPLOYEES -------- */
+
+      case "Employees":
+        return (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold text-[#455230]">
+                Employees
+              </h1>
+
+              <p className="mt-1 text-sm text-gray-600">
+                Add and manage your workspace members.
+              </p>
+            </div>
+
+            <div className={cardStyle}>
+              <h2 className="mb-4 font-semibold text-[#455230]">
+                <span className="inline-flex items-center gap-2">
+                  <UserPlus size={19} />
+                  Add New Employee
+                </span>
+              </h2>
+
+              <form
+                onSubmit={handleEmployeeSubmit(createEmployee)}
+                noValidate
+                className="grid grid-cols-1 gap-4 md:grid-cols-2"
+              >
+                <div>
+                  <label className={labelStyle}>Employee Name *</label>
+
+                  <input
+                    {...registerEmployee("name")}
+                    placeholder="Enter employee name"
+                    className={inputStyle}
+                  />
+
+                  <ErrorMessage>
+                    {employeeErrors.name?.message}
+                  </ErrorMessage>
+                </div>
+
+                <div>
+                  <label className={labelStyle}>Email *</label>
+
+                  <input
+                    type="email"
+                    {...registerEmployee("email")}
+                    placeholder="employee@example.com"
+                    className={inputStyle}
+                  />
+
+                  <ErrorMessage>
+                    {employeeErrors.email?.message}
+                  </ErrorMessage>
+                </div>
+
+                <div>
+                  <label className={labelStyle}>Role *</label>
+
+                  <select
+                    {...registerEmployee("role")}
+                    className={inputStyle}
+                  >
+                    <option value="">Select role</option>
+                    <option value="Developer">Developer</option>
+                    <option value="Designer">Designer</option>
+                    <option value="Project Manager">Project Manager</option>
+                    <option value="Tester">Tester</option>
+                    <option value="Analyst">Analyst</option>
+                    <option value="Other">Other</option>
+                  </select>
+
+                  <ErrorMessage>
+                    {employeeErrors.role?.message}
+                  </ErrorMessage>
+                </div>
+
+                <div className="flex items-end">
+                  <button type="submit" className={primaryButton}>
+                    + Add Employee
+                  </button>
+                </div>
+              </form>
+            </div>
 
             <div>
-              <h3 className="text-xl font-bold text-[#455230]">
-                My Tasks
-              </h3>
+              <h2 className="mb-3 font-semibold text-[#455230]">
+                Team Members ({employees.length})
+              </h2>
 
-              <p className="text-gray-500 text-sm mt-1">
-                Create and manage your tasks.
+              {employees.length === 0 ? (
+                <div className={cardStyle}>
+                  <p className="text-sm text-gray-500">
+                    No employees added yet.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {employees.map((employee) => (
+                    <div
+                      key={employee.id}
+                      className={`${cardStyle} flex items-center justify-between gap-3`}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#EBEBD8] font-semibold text-[#637545]">
+                          {employee.name.charAt(0).toUpperCase()}
+                        </div>
+
+                        <div className="min-w-0">
+                          <h3 className="truncate font-semibold text-[#455230]">
+                            {employee.name}
+                          </h3>
+
+                          <p className="truncate text-xs text-gray-500">
+                            {employee.email}
+                          </p>
+
+                          <p className="mt-1 text-xs text-[#637545]">
+                            {employee.role}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => deleteEmployee(employee.id)}
+                        className="rounded-lg p-2 text-red-500 hover:bg-red-50"
+                        title="Remove employee"
+                      >
+                        <Trash2 size={18} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+
+      default:
+        return null;
+    }
+  };
+
+  /* -------------------- MAIN LAYOUT -------------------- */
+
+  return (
+    <div className="min-h-screen bg-[#EBEBD8] text-[#455230]">
+      {/* MOBILE HEADER */}
+
+      <header className="sticky top-0 z-30 flex items-center justify-between bg-[#455230] px-4 py-3 text-white lg:hidden">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            aria-label="Toggle sidebar"
+          >
+            {sidebarOpen ? <X size={23} /> : <Menu size={23} />}
+          </button>
+
+          <span className="text-lg font-bold">PulseWorks AI</span>
+        </div>
+
+        <Bell size={20} />
+      </header>
+
+      <div className="flex min-h-screen">
+        {/* SIDEBAR */}
+
+        <aside
+          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-[#455230] text-white transition-transform duration-200 lg:static lg:translate-x-0 ${
+            sidebarOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          <div className="flex h-20 items-center justify-between border-b border-white/10 px-6">
+            <div>
+              <h1 className="text-xl font-bold">PulseWorks AI</h1>
+
+              <p className="mt-1 text-xs text-[#C9D0BC]">
+                Secure Enterprise Workspace
               </p>
             </div>
 
             <button
               type="button"
-              onClick={() => setShowForm(!showForm)}
-              className="flex items-center justify-center gap-2 bg-[#637545] text-white px-4 py-3 rounded-lg hover:bg-[#455230] transition"
+              onClick={() => setSidebarOpen(false)}
+              className="lg:hidden"
+              aria-label="Close sidebar"
             >
-              {showForm ? <X size={19} /> : <Plus size={19} />}
-
-              {showForm ? "Close Form" : "Add New Task"}
+              <X size={20} />
             </button>
-
           </div>
 
-          {/* CREATE NEW TASK FORM */}
-          {showForm && (
+          <div className="px-4 py-6">
+            <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-[#B8C1A8]">
+              Workspace
+            </p>
 
-            <form
-              onSubmit={handleSubmit(onSubmit)}
-              noValidate
-              className="bg-[#EBEBD8] p-5 rounded-xl mb-6 space-y-4"
-            >
+            <nav className="space-y-1">
+              {menuItems.map((item) => {
+                const Icon = item.icon;
+                const active = activePage === item.name;
 
-              <h4 className="text-lg font-semibold text-[#455230]">
-                Create New Task
-              </h4>
-
-              {/* TASK TITLE */}
-              <div>
-
-                <label className="block text-sm font-medium text-[#455230] mb-2">
-                  Task Title *
-                </label>
-
-                <input
-                  type="text"
-                  placeholder="Enter task title"
-                  {...register("title")}
-                  className={inputStyle}
-                />
-
-                {errors.title && (
-                  <p className={errorStyle}>
-                    {errors.title.message}
-                  </p>
-                )}
-
-              </div>
-
-              {/* DESCRIPTION */}
-              <div>
-
-                <label className="block text-sm font-medium text-[#455230] mb-2">
-                  Description *
-                </label>
-
-                <textarea
-                  rows="3"
-                  placeholder="Enter task description"
-                  {...register("description")}
-                  className={`${inputStyle} resize-none`}
-                />
-
-                {errors.description && (
-                  <p className={errorStyle}>
-                    {errors.description.message}
-                  </p>
-                )}
-
-              </div>
-
-              {/* ASSIGNED EMPLOYEE */}
-              <div>
-
-                <label className="block text-sm font-medium text-[#455230] mb-2">
-                  Assigned Employee *
-                </label>
-
-                <select
-                  {...register("assignedEmployee")}
-                  className={inputStyle}
-                >
-
-                  <option value="">
-                    Select an employee
-                  </option>
-
-                  <option value="John">John</option>
-                  <option value="Sarah">Sarah</option>
-                  <option value="Alex">Alex</option>
-                  <option value="David">David</option>
-
-                </select>
-
-                {errors.assignedEmployee && (
-                  <p className={errorStyle}>
-                    {errors.assignedEmployee.message}
-                  </p>
-                )}
-
-              </div>
-
-              {/* PRIORITY AND DUE DATE */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-
-                <div>
-
-                  <label className="block text-sm font-medium text-[#455230] mb-2">
-                    Priority *
-                  </label>
-
-                  <select
-                    {...register("priority")}
-                    className={inputStyle}
+                return (
+                  <button
+                    type="button"
+                    key={item.name}
+                    onClick={() => changePage(item.name)}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition ${
+                      active
+                        ? "bg-[#EBEBD8] font-semibold text-[#455230]"
+                        : "text-[#E5E9DC] hover:bg-white/10"
+                    }`}
                   >
+                    <Icon size={19} />
+                    {item.name}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
 
-                    <option value="Low">Low</option>
-                    <option value="Medium">Medium</option>
-                    <option value="High">High</option>
+          <div className="mt-auto border-t border-white/10 p-4">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm text-[#E5E9DC] hover:bg-white/10"
+            >
+              <LogOut size={19} />
+              Logout
+            </button>
+          </div>
+        </aside>
 
-                  </select>
+        {/* MOBILE SIDEBAR BACKDROP */}
 
-                  {errors.priority && (
-                    <p className={errorStyle}>
-                      {errors.priority.message}
-                    </p>
-                  )}
+        {sidebarOpen && (
+          <button
+            type="button"
+            aria-label="Close sidebar"
+            onClick={() => setSidebarOpen(false)}
+            className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+          />
+        )}
 
+        {/* MAIN CONTENT */}
+
+        <div className="min-w-0 flex-1">
+          {/* DESKTOP HEADER */}
+
+          <header className="hidden h-20 items-center justify-between border-b border-[#9BA685]/40 bg-white px-8 lg:flex">
+            <div>
+              <h2 className="text-lg font-semibold text-[#455230]">
+                {activePage}
+              </h2>
+
+              <p className="text-xs text-gray-500">
+                Manage your workspace easily
+              </p>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                className="rounded-full p-2 text-[#637545] hover:bg-[#EBEBD8]"
+                title="Notifications"
+              >
+                <Bell size={20} />
+              </button>
+
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EBEBD8] font-semibold text-[#455230]">
+                  A
                 </div>
 
-                <div>
-
-                  <label className="block text-sm font-medium text-[#455230] mb-2">
-                    Due Date *
-                  </label>
-
-                  <input
-                    type="date"
-                    {...register("dueDate")}
-                    className={inputStyle}
-                  />
-
-                  {errors.dueDate && (
-                    <p className={errorStyle}>
-                      {errors.dueDate.message}
-                    </p>
-                  )}
-
-                </div>
-
+                <span className="text-sm font-medium text-[#455230]">
+                  Admin
+                </span>
               </div>
+            </div>
+          </header>
 
-              {/* TASK STATUS */}
-              <div>
+          {/* PAGE CONTENT */}
 
-                <label className="block text-sm font-medium text-[#455230] mb-2">
-                  Task Status *
-                </label>
-
-                <select
-                  {...register("status")}
-                  className={inputStyle}
-                >
-
-                  <option value="Pending">Pending</option>
-
-                  <option value="In Progress">
-                    In Progress
-                  </option>
-
-                  <option value="Completed">
-                    Completed
-                  </option>
-
-                </select>
-
-                {errors.status && (
-                  <p className={errorStyle}>
-                    {errors.status.message}
-                  </p>
-                )}
-
+          <main className="p-4 sm:p-6 lg:p-8">
+            {message && (
+              <div
+                role="status"
+                className="mb-5 rounded-lg border border-[#9BA685] bg-white px-4 py-3 text-sm text-[#455230] shadow-sm"
+              >
+                {message}
               </div>
-
-              {/* SUBMIT BUTTON */}
-              <div className="flex justify-end">
-
-                <button
-                  type="submit"
-                  className="bg-[#637545] text-white px-6 py-3 rounded-lg hover:bg-[#455230] transition font-medium"
-                >
-                  Create Task
-                </button>
-
-              </div>
-
-            </form>
-
-          )}
-
-          {/* TASK LIST */}
-          <div className="space-y-4">
-
-            {tasks.length === 0 ? (
-
-              <div className="text-center py-12 border-2 border-dashed border-[#9BA685] rounded-xl">
-
-                <ClipboardList
-                  size={40}
-                  className="mx-auto text-[#9BA685] mb-3"
-                />
-
-                <h4 className="font-semibold text-[#455230]">
-                  No tasks available
-                </h4>
-
-                <p className="text-gray-500 text-sm mt-1">
-                  Click Add New Task to create your first task.
-                </p>
-
-              </div>
-
-            ) : (
-
-              tasks.map((task) => (
-
-                <div
-                  key={task.id}
-                  className="border border-[#D5D8C5] rounded-xl p-4 flex flex-col gap-3"
-                >
-
-                  <div className="flex flex-col sm:flex-row justify-between gap-3">
-
-                    <div>
-                      <h4 className="font-semibold text-[#455230]">
-                        {task.title}
-                      </h4>
-
-                      <p className="text-sm text-gray-500 mt-1">
-                        {task.description}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => deleteTask(task.id)}
-                      className="text-red-500 hover:text-red-700 self-start"
-                      title="Delete task"
-                      aria-label={`Delete ${task.title}`}
-                    >
-                      <Trash2 size={18} />
-                    </button>
-
-                  </div>
-
-                  <div className="flex flex-wrap gap-4 text-sm text-gray-600">
-
-                    <span>
-                      Assigned to: {task.assignedEmployee}
-                    </span>
-
-                    <span>
-                      Priority: {task.priority}
-                    </span>
-
-                    <span className="flex items-center gap-1">
-                      <Calendar size={14} />
-                      {task.dueDate}
-                    </span>
-
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-
-                    <label className="text-sm text-[#455230] font-medium">
-                      Status:
-                    </label>
-
-                    <select
-                      value={task.status}
-                      onChange={(e) =>
-                        updateStatus(task.id, e.target.value)
-                      }
-                      className="border border-[#9BA685] rounded-lg p-2 text-sm bg-white"
-                    >
-
-                      <option value="Pending">Pending</option>
-
-                      <option value="In Progress">
-                        In Progress
-                      </option>
-
-                      <option value="Completed">
-                        Completed
-                      </option>
-
-                    </select>
-
-                  </div>
-
-                </div>
-
-              ))
-
             )}
 
-          </div>
-
+            {renderContent()}
+          </main>
         </div>
+      </div>
 
-        {/* RECENT ACTIVITY */}
-        <div className="bg-white rounded-xl p-5 md:p-6 shadow-sm mt-6">
+      {/* -------------------- EDIT TASK MODAL -------------------- */}
 
-          <h3 className="text-xl font-bold text-[#455230] mb-4">
-            Recent Activity
-          </h3>
+      {editingTaskId !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4">
+          <form
+            onSubmit={handleEditTaskSubmit(saveTaskEdit)}
+            noValidate
+            className="my-auto w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-[#455230]">
+                Edit Task
+              </h2>
 
-          {tasks.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => setEditingTaskId(null)}
+                className="text-gray-500 hover:text-red-500"
+              >
+                <X size={20} />
+              </button>
+            </div>
 
-            <p className="text-gray-500 text-sm">
-              No recent activity to display.
-            </p>
+            <div>
+              <label className={labelStyle}>Task Title *</label>
 
-          ) : (
+              <input
+                {...registerEditTask("title")}
+                className={inputStyle}
+              />
 
-            <p className="text-gray-600 text-sm">
-              You currently have {totalTasks} tasks,
-              {completedTasks} completed,
-              {pendingTasks} pending and
-              {inProgressTasks} in progress.
-            </p>
+              <ErrorMessage>
+                {editTaskErrors.title?.message}
+              </ErrorMessage>
+            </div>
 
-          )}
+            <div>
+              <label className={labelStyle}>Description</label>
 
+              <textarea
+                {...registerEditTask("description")}
+                className={inputStyle}
+                rows="3"
+              />
+
+              <ErrorMessage>
+                {editTaskErrors.description?.message}
+              </ErrorMessage>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className={labelStyle}>Priority</label>
+
+                <select
+                  {...registerEditTask("priority")}
+                  className={inputStyle}
+                >
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                </select>
+              </div>
+
+              <div>
+                <label className={labelStyle}>Status</label>
+
+                <select
+                  {...registerEditTask("status")}
+                  className={inputStyle}
+                >
+                  <option value="Pending">Pending</option>
+                  <option value="In Progress">In Progress</option>
+                  <option value="Completed">Completed</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className={labelStyle}>Due Date *</label>
+
+              <input
+                type="date"
+                min={getTodayDate()}
+                {...registerEditTask("dueDate")}
+                className={inputStyle}
+              />
+
+              <ErrorMessage>
+                {editTaskErrors.dueDate?.message}
+              </ErrorMessage>
+            </div>
+
+            <div>
+              <label className={labelStyle}>Project</label>
+
+              <select
+                {...registerEditTask("projectId")}
+                className={inputStyle}
+              >
+                <option value="">No project</option>
+
+                {projects.map((project) => (
+                  <option key={project.id} value={String(project.id)}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingTaskId(null)}
+                className={secondaryButton}
+              >
+                Cancel
+              </button>
+
+              <button type="submit" className={primaryButton}>
+                Save Changes
+              </button>
+            </div>
+          </form>
         </div>
+      )}
 
-      </main>
+      {/* -------------------- EDIT PROJECT MODAL -------------------- */}
 
+      {editingProjectId !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4">
+          <form
+            onSubmit={handleEditProjectSubmit(saveProjectEdit)}
+            noValidate
+            className="my-auto w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-[#455230]">
+                Edit Project
+              </h2>
+
+              <button
+                type="button"
+                onClick={() => setEditingProjectId(null)}
+                className="text-gray-500 hover:text-red-500"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div>
+              <label className={labelStyle}>Project Name *</label>
+
+              <input
+                {...registerEditProject("name")}
+                className={inputStyle}
+              />
+
+              <ErrorMessage>
+                {editProjectErrors.name?.message}
+              </ErrorMessage>
+            </div>
+
+            <div>
+              <label className={labelStyle}>Description</label>
+
+              <textarea
+                {...registerEditProject("description")}
+                className={inputStyle}
+                rows="3"
+              />
+
+              <ErrorMessage>
+                {editProjectErrors.description?.message}
+              </ErrorMessage>
+            </div>
+
+            <div>
+              <label className={labelStyle}>Due Date *</label>
+
+              <input
+                type="date"
+                min={getTodayDate()}
+                {...registerEditProject("dueDate")}
+                className={inputStyle}
+              />
+
+              <ErrorMessage>
+                {editProjectErrors.dueDate?.message}
+              </ErrorMessage>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingProjectId(null)}
+                className={secondaryButton}
+              >
+                Cancel
+              </button>
+
+              <button type="submit" className={primaryButton}>
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

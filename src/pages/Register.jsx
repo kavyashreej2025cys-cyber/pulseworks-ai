@@ -1,6 +1,9 @@
 
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
 
 import {
   User,
@@ -10,40 +13,61 @@ import {
   EyeOff,
 } from "lucide-react";
 
+// Registration validation schema
+const registerSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Full name is required")
+      .min(3, "Name must contain at least 3 characters"),
+
+    email: z
+      .string()
+      .trim()
+      .min(1, "Email address is required")
+      .email("Please enter a valid email address"),
+
+    password: z
+      .string()
+      .min(1, "Password is required")
+      .min(8, "Password must contain at least 8 characters")
+      .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
+      .regex(/[a-z]/, "Password must contain at least one lowercase letter")
+      .regex(/[0-9]/, "Password must contain at least one number"),
+
+    confirmPassword: z
+      .string()
+      .min(1, "Please confirm your password"),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
+
 function Register() {
-
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({
+    resolver: zodResolver(registerSchema),
+    mode: "onBlur",
+  });
 
-  // Handle Registration
-  const handleRegister = (e) => {
-    e.preventDefault();
-
-    if (password !== confirmPassword) {
-      alert("Passwords do not match!");
-      return;
-    }
-
-    if (password.length < 6) {
-      alert("Password must contain at least 6 characters.");
-      return;
-    }
+  const handleRegister = (data) => {
+    console.log("Registration Data:", data);
 
     alert("Registration form submitted successfully!");
   };
-
 
   return (
     <div className="min-h-screen bg-[#EBEBD8] flex items-center justify-center p-6">
 
       <div className="bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row max-w-5xl w-full">
-
 
         {/* LEFT IMAGE SECTION */}
         <div className="md:w-1/2 relative min-h-[300px] md:min-h-[700px]">
@@ -72,9 +96,7 @@ function Register() {
             </p>
 
           </div>
-
         </div>
-
 
         {/* RIGHT REGISTER FORM */}
         <div className="md:w-1/2 p-8 md:p-12 flex flex-col justify-center">
@@ -87,9 +109,10 @@ function Register() {
             Join PulseWorks AI and get started.
           </p>
 
-
-          <form onSubmit={handleRegister}>
-
+          <form
+            onSubmit={handleSubmit(handleRegister)}
+            noValidate
+          >
 
             {/* FULL NAME */}
             <div className="mb-5">
@@ -105,16 +128,19 @@ function Register() {
                 <input
                   type="text"
                   placeholder="Enter your full name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  {...register("name")}
                   className="w-full ml-3 outline-none text-[#455230]"
-                  required
                 />
 
               </div>
 
-            </div>
+              {errors.name && (
+                <p className="text-red-600 text-sm mt-1">
+                  {errors.name.message}
+                </p>
+              )}
 
+            </div>
 
             {/* EMAIL */}
             <div className="mb-5">
@@ -130,16 +156,19 @@ function Register() {
                 <input
                   type="email"
                   placeholder="Enter your email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  {...register("email")}
                   className="w-full ml-3 outline-none text-[#455230]"
-                  required
                 />
 
               </div>
 
-            </div>
+              {errors.email && (
+                <p className="text-red-600 text-sm mt-1">
+                  {errors.email.message}
+                </p>
+              )}
 
+            </div>
 
             {/* PASSWORD */}
             <div className="mb-5">
@@ -155,10 +184,8 @@ function Register() {
                 <input
                   type={showPassword ? "text" : "password"}
                   placeholder="Create a password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  {...register("password")}
                   className="w-full ml-3 outline-none text-[#455230]"
-                  required
                 />
 
                 <button
@@ -175,8 +202,13 @@ function Register() {
 
               </div>
 
-            </div>
+              {errors.password && (
+                <p className="text-red-600 text-sm mt-1">
+                  {errors.password.message}
+                </p>
+              )}
 
+            </div>
 
             {/* CONFIRM PASSWORD */}
             <div className="mb-6">
@@ -192,10 +224,8 @@ function Register() {
                 <input
                   type={showConfirmPassword ? "text" : "password"}
                   placeholder="Confirm your password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  {...register("confirmPassword")}
                   className="w-full ml-3 outline-none text-[#455230]"
-                  required
                 />
 
                 <button
@@ -214,34 +244,35 @@ function Register() {
 
               </div>
 
-            </div>
+              {errors.confirmPassword && (
+                <p className="text-red-600 text-sm mt-1">
+                  {errors.confirmPassword.message}
+                </p>
+              )}
 
+            </div>
 
             {/* REGISTER BUTTON */}
             <button
               type="submit"
-              className="w-full bg-[#637545] text-white py-3 rounded-lg font-semibold hover:bg-[#455230] transition duration-300"
+              disabled={isSubmitting}
+              className="w-full bg-[#637545] text-white py-3 rounded-lg font-semibold hover:bg-[#455230] transition duration-300 disabled:opacity-60"
             >
               Create Account
             </button>
 
           </form>
 
-
           {/* LOGIN LINK */}
           <p className="text-center text-gray-600 mt-7">
-
             Already have an account?{" "}
-
             <Link
               to="/login"
               className="text-[#637545] font-semibold hover:text-[#455230]"
             >
               Login
             </Link>
-
           </p>
-
 
           <Link
             to="/"
@@ -251,9 +282,7 @@ function Register() {
           </Link>
 
         </div>
-
       </div>
-
     </div>
   );
 }

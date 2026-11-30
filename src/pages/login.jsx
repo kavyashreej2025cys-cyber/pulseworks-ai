@@ -1,24 +1,42 @@
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff, Mail, Lock } from "lucide-react";
 
-function Login() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+// Login validation schema
+const loginSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email address is required")
+    .email("Please enter a valid email address"),
 
+  password: z
+    .string()
+    .min(1, "Password is required")
+    .min(8, "Password must contain at least 8 characters"),
+});
+
+function Login() {
+  const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
 
-  const handleLogin = (e) => {
-    e.preventDefault();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({
+    resolver: zodResolver(loginSchema),
+    mode: "onBlur",
+  });
 
-    if (!email.trim() || !password.trim()) {
-      alert("Please fill in all the fields");
-      return;
-    }
+  const handleLogin = (data) => {
+    console.log("Login Data:", data);
 
-    // Redirect to Dashboard
+    // Frontend demonstration only
     navigate("/dashboard");
   };
 
@@ -67,7 +85,11 @@ function Login() {
             </p>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-5">
+          <form
+            onSubmit={handleSubmit(handleLogin)}
+            className="space-y-5"
+            noValidate
+          >
 
             {/* Email */}
             <div>
@@ -76,17 +98,21 @@ function Login() {
               </label>
 
               <div className="flex items-center border border-[#9BA685] rounded-lg px-3 bg-white">
-                <Mail size={19} className="text-[#637545]" />
+                <Mail size={19} className="text-[#637545}" />
 
                 <input
                   type="email"
                   placeholder="Enter your email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  {...register("email")}
                   className="w-full p-3 outline-none bg-transparent"
-                  required
                 />
               </div>
+
+              {errors.email && (
+                <p className="text-red-600 text-sm mt-1">
+                  {errors.email.message}
+                </p>
+              )}
             </div>
 
             {/* Password */}
@@ -101,10 +127,8 @@ function Login() {
                 <input
                   type={showPassword ? "text" : "password"}
                   placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  {...register("password")}
                   className="w-full p-3 outline-none bg-transparent"
-                  required
                 />
 
                 <button
@@ -119,12 +143,19 @@ function Login() {
                   )}
                 </button>
               </div>
+
+              {errors.password && (
+                <p className="text-red-600 text-sm mt-1">
+                  {errors.password.message}
+                </p>
+              )}
             </div>
 
             {/* Login Button */}
             <button
               type="submit"
-              className="w-full bg-[#637545] text-white py-3 rounded-lg font-semibold hover:bg-[#455230] transition duration-300"
+              disabled={isSubmitting}
+              className="w-full bg-[#637545] text-white py-3 rounded-lg font-semibold hover:bg-[#455230] transition duration-300 disabled:opacity-60"
             >
               Login
             </button>

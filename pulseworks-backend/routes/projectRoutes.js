@@ -1,12 +1,32 @@
+
 const express = require("express");
 const router = express.Router();
-const { createProject, getAllProjects, updateProject, deleteProject, assignProjectEmployee, removeProjectEmployee } = require("../controllers/projectController");
+
+const {
+    createProject,
+    getAllProjects,
+    updateProject,
+    deleteProject,
+    assignProjectEmployee,
+    removeProjectEmployee
+} = require("../controllers/projectController");
+
 const { protect, adminOnly } = require("../middleware/authMiddleware");
 
-router.use(protect, adminOnly);
-router.route("/").post(createProject).get(getAllProjects);
-router.patch("/:id/assign", assignProjectEmployee);
-router.delete("/:id/assign/:employeeId", removeProjectEmployee);
-router.route("/:id").put(updateProject).delete(deleteProject);
+// All routes require login
+router.use(protect);
+
+// Normal users and admins can view permitted projects
+router.get("/", getAllProjects);
+
+// Only admins can manage projects
+router.post("/", adminOnly, createProject);
+
+router.patch("/:id/assign", adminOnly, assignProjectEmployee);
+router.delete("/:id/assign/:employeeId", adminOnly, removeProjectEmployee);
+
+router.route("/:id")
+    .put(adminOnly, updateProject)
+    .delete(adminOnly, deleteProject);
 
 module.exports = router;

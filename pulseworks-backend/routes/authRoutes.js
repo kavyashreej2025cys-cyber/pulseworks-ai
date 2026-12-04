@@ -1,38 +1,46 @@
+
 const express = require("express");
 
 const router = express.Router();
 
+// Controllers
 const {
     registerUser,
-    loginUser
+    loginUser,
+    logoutUser
 } = require("../controllers/authController");
 
+// Validation middleware
 const validate = require("../middleware/validateMiddleware");
 
+// Zod schemas
 const {
     registerSchema,
     loginSchema
 } = require("../validators/authValidator");
 
-// Register
+// Authentication middleware
+const { protect } = require("../middleware/authMiddleware");
+
+// REGISTER
 router.post(
     "/register",
     validate(registerSchema),
     registerUser
 );
 
-// Login
+// LOGIN
 router.post(
     "/login",
     validate(loginSchema),
     loginUser
 );
 
-router.get("/test", (req, res) => {
-    res.status(200).json({
-        success: true,
-        message: "Authentication routes are working!"
-    });
-});
+// LOGOUT
+router.post(
+    "/logout",
+    protect,
+    logoutUser
+);
 
 module.exports = router;

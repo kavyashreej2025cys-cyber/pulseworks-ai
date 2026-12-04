@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-
+import AIAssistant from "./AIAssistant.jsx";
 import {
   LayoutDashboard,
   ClipboardList,
@@ -12,6 +12,7 @@ import {
   Users,
   LogOut,
   Bell,
+  Bot,
   Menu,
   X,
   Search,
@@ -108,15 +109,27 @@ const projectSchema = z.object({
 const API_BASE = "http://localhost:5000/api";
 
 const apiRequest = async (endpoint, options = {}) => {
-  const token = localStorage.getItem("token");
   const headers = { ...(options.headers || {}) };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (!(options.body instanceof FormData) && options.body) {
+
+  // Let the browser set the multipart boundary for FormData requests.
+  if (options.body && !(options.body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
   }
-  const response = await fetch(`${API_BASE}${endpoint}`, { ...options, headers });
+
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    headers,
+    credentials: "include", // Send the HttpOnly authentication cookie.
+  });
+
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || "Request failed");
+
+  if (!response.ok) {
+    const error = new Error(data.message || "Request failed");
+    error.status = response.status;
+    throw error;
+  }
+
   return data;
 };
 
@@ -185,9 +198,7 @@ function Dashboard() {
       setTasks((taskData.tasks || []).map(normalizeTask));
     } catch (error) {
       showMessage(error.message);
-      if (error.message.toLowerCase().includes("token") || error.message.toLowerCase().includes("authentication")) {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
+      if (error.status === 401 || error.status === 403) {
         navigate("/login");
       }
     } finally {
@@ -196,10 +207,8 @@ function Dashboard() {
   };
 
   useEffect(() => {
-    if (!localStorage.getItem("token")) {
-      navigate("/login");
-      return;
-    }
+    // The browser sends the HttpOnly cookie automatically.
+    // The protected API request determines whether the session is valid.
     loadWorkspaceData();
   }, []);
 
@@ -324,10 +333,17 @@ function Dashboard() {
     setSearchTerm("");
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    navigate("/login");
+  const handleLogout = async () => {
+    try {
+      await fetch(`${API_BASE}/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch (error) {
+      console.error("Logout request failed:", error);
+    } finally {
+      navigate("/login");
+    }
   };
 
   const getEmployeeName = (id) => {
@@ -1644,134 +1660,7 @@ function Dashboard() {
         </div>
       </div>
 
-      {/* -------------------- EDIT TASK MODAL -------------------- */}
-
-      {editingTaskId !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4">
-          <form
-            onSubmit={handleEditTaskSubmit(saveTaskEdit)}
-            noValidate
-            className="my-auto w-full max-w-lg space-y-4 rounded-xl bg-white p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#455230]">
-                Edit Task
-              </h2>
-
-              <button
-                type="button"
-                onClick={() => setEditingTaskId(null)}
-                className="text-gray-500 hover:text-red-500"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div>
-              <label className={labelStyle}>Task Title *</label>
-
-              <input
-                {...registerEditTask("title")}
-                className={inputStyle}
-              />
-
-              <ErrorMessage>
-                {editTaskErrors.title?.message}
-              </ErrorMessage>
-            </div>
-
-            <div>
-              <label className={labelStyle}>Description</label>
-
-              <textarea
-                {...registerEditTask("description")}
-                className={inputStyle}
-                rows="3"
-              />
-
-              <ErrorMessage>
-                {editTaskErrors.description?.message}
-              </ErrorMessage>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className={labelStyle}>Priority</label>
-
-                <select
-                  {...registerEditTask("priority")}
-                  className={inputStyle}
-                >
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                </select>
-              </div>
-
-              <div>
-                <label className={labelStyle}>Status</label>
-
-                <select
-                  {...registerEditTask("status")}
-                  className={inputStyle}
-                >
-                  <option value="Pending">Pending</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="Completed">Completed</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className={labelStyle}>Due Date *</label>
-
-              <input
-                type="date"
-                min={getTodayDate()}
-                {...registerEditTask("dueDate")}
-                className={inputStyle}
-              />
-
-              <ErrorMessage>
-                {editTaskErrors.dueDate?.message}
-              </ErrorMessage>
-            </div>
-
-            <div>
-              <label className={labelStyle}>Project</label>
-
-              <select
-                {...registerEditTask("projectId")}
-                className={inputStyle}
-              >
-                <option value="">No project</option>
-
-                {projects.map((project) => (
-                  <option key={project._id} value={String(project._id)}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingTaskId(null)}
-                className={secondaryButton}
-              >
-                Cancel
-              </button>
-
-              <button type="submit" className={primaryButton}>
-                Save Changes
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* -------------------- EDIT PROJECT MODAL -------------------- */}
+            {/* -------------------- EDIT PROJECT MODAL -------------------- */}
 
       {editingProjectId !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4">
@@ -1852,6 +1741,10 @@ function Dashboard() {
           </form>
         </div>
       )}
+
+      {/* -------------------- AI ASSISTANT -------------------- */}
+      <AIAssistant />
+
     </div>
   );
 }

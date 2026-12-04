@@ -1,48 +1,63 @@
+
+const User = require("../models/userModel");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
-const User = require("../models/userModel");
+// Cookie configuration
+const cookieOptions = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: "/"
+};
 
-// Generate JWT token
+// Generate JWT
 const generateToken = (id) => {
     return jwt.sign(
         { id },
         process.env.JWT_SECRET,
-        { expiresIn: "1d" }
+        { expiresIn: "7d" }
     );
 };
 
 // REGISTER USER
-const registerUser = async (req, res, next) => {
+const registerUser = async (req, res) => {
     try {
         const { name, email, password } = req.body;
 
+        // Check if user already exists
         const existingUser = await User.findOne({
-            email: email.toLowerCase()
+            email: email.toLowerCase().trim()
         });
 
         if (existingUser) {
-            return res.status(409).json({
+            return res.status(400).json({
                 success: false,
-                message: "Email is already registered"
+                message: "User already exists"
             });
         }
 
+        // Hash password
         const hashedPassword = await bcrypt.hash(password, 10);
 
+        // Create new user
         const user = await User.create({
             name,
-            email: email.toLowerCase(),
+            email: email.toLowerCase().trim(),
             password: hashedPassword,
-            role: "user"
+            role: "employee"
         });
 
+        // Generate token
         const token = generateToken(user._id);
 
-        return res.status(201).json({
+        // Store token in HTTP-only cookie
+        res.cookie("token", token, cookieOptions);
+
+        res.status(201).json({
             success: true,
             message: "Registration successful",
-            token,
             user: {
                 id: user._id,
                 name: user.name,
@@ -50,18 +65,25 @@ const registerUser = async (req, res, next) => {
                 role: user.role
             }
         });
+
     } catch (error) {
-        next(error);
+        console.error("Registration Error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Server error during registration"
+        });
     }
 };
 
-// LOGIN USER OR ADMIN
-const loginUser = async (req, res, next) => {
+// LOGIN USER
+const loginUser = async (req, res) => {
     try {
         const { email, password } = req.body;
 
+        // Find user
         const user = await User.findOne({
-            email: email.toLowerCase()
+            email: email.toLowerCase().trim()
         });
 
         if (!user) {
@@ -71,6 +93,7 @@ const loginUser = async (req, res, next) => {
             });
         }
 
+        // Compare password
         const isMatch = await bcrypt.compare(
             password,
             user.password
@@ -83,12 +106,16 @@ const loginUser = async (req, res, next) => {
             });
         }
 
+        // Generate token
         const token = generateToken(user._id);
 
-        return res.status(200).json({
+        // Store token in HTTP-only cookie
+        res.cookie("token", token, cookieOptions);
+
+        // Do not return token in response
+        res.status(200).json({
             success: true,
             message: "Login successful",
-            token,
             user: {
                 id: user._id,
                 name: user.name,
@@ -96,12 +123,35 @@ const loginUser = async (req, res, next) => {
                 role: user.role
             }
         });
+
     } catch (error) {
-        next(error);
+        console.error("Login Error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Server error during login"
+        });
     }
 };
 
+// LOGOUT USER
+const logoutUser = (req, res) => {
+    res.clearCookie("token", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+        path: "/"
+    });
+
+    res.status(200).json({
+        success: true,
+        message: "Logged out successfully"
+    });
+};
+
+// EXPORT FUNCTIONS
 module.exports = {
     registerUser,
-    loginUser
+    loginUser,
+    logoutUser
 };

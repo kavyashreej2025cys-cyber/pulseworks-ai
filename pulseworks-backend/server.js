@@ -1,9 +1,12 @@
+
 // Load environment variables
 require("dotenv").config();
 
 const express = require("express");
 const helmet = require("helmet");
 const cors = require("cors");
+const cookieParser = require("cookie-parser");
+const aiRoutes = require("./routes/aiRoutes");
 
 // Database configuration
 const connectDB = require("./config/db");
@@ -45,6 +48,12 @@ app.use(express.json());
 
 // Parse form data
 app.use(express.urlencoded({ extended: true }));
+
+// Parse cookies
+app.use(cookieParser());
+
+// AI routes
+app.use("/api/ai", aiRoutes);
 
 // Home route
 app.get("/", (req, res) => {
@@ -99,6 +108,7 @@ const startServer = async () => {
             console.log(`Server: http://localhost:${PORT}`);
             console.log("MongoDB: Connected");
             console.log("Authentication: Ready");
+            console.log("Cookie Authentication: Ready");
             console.log("Employee Management: Ready");
             console.log("Project Management: Ready");
             console.log("Task Management: Ready");

@@ -6,7 +6,6 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff, Mail, Lock } from "lucide-react";
 
-// Login validation schema
 const loginSchema = z.object({
   email: z
     .string()
@@ -36,30 +35,52 @@ function Login() {
 
   const handleLogin = async (data) => {
     setServerError("");
-    try {
-      const response = await fetch("http://localhost:5000/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || "Login failed");
 
-      if (result.user?.role !== "admin") {
-        throw new Error("This workspace dashboard is currently available to admin accounts only.");
+    try {
+      const response = await fetch(
+        "http://localhost:5000/api/auth/login",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          credentials: "include",
+          body: JSON.stringify(data),
+        }
+      );
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(result.message || "Login failed");
       }
 
-      localStorage.setItem("token", result.token);
-      localStorage.setItem("user", JSON.stringify(result.user));
+      // The backend should return the logged-in user.
+      // The authentication token is stored in an HttpOnly cookie,
+      // so we do not save it in localStorage.
+      if (result.user?.role !== "admin") {
+        // If your backend has a logout route, clear the cookie
+        // when a non-admin account attempts to access this dashboard.
+        await fetch("http://localhost:5000/api/auth/logout", {
+          method: "POST",
+          credentials: "include",
+        }).catch(() => {});
+
+        throw new Error(
+          "This workspace dashboard is currently available to admin accounts only."
+        );
+      }
+
       navigate("/dashboard");
     } catch (error) {
-      setServerError(error.message || "Unable to connect to the backend.");
+      setServerError(
+        error.message || "Unable to connect to the backend."
+      );
     }
   };
 
   return (
     <div className="min-h-screen flex bg-[#EBEBD8]">
-
       {/* Left Side - Image */}
       <div className="hidden md:flex md:w-1/2 relative">
         <img
@@ -82,9 +103,7 @@ function Login() {
 
       {/* Right Side - Login Form */}
       <div className="w-full md:w-1/2 flex items-center justify-center p-6">
-
         <div className="w-full max-w-md">
-
           <Link
             to="/"
             className="text-[#637545] font-semibold text-sm hover:text-[#455230]"
@@ -103,7 +122,10 @@ function Login() {
           </div>
 
           {serverError && (
-            <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
+            <p
+              role="alert"
+              className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600"
+            >
               {serverError}
             </p>
           )}
@@ -113,7 +135,6 @@ function Login() {
             className="space-y-5"
             noValidate
           >
-
             {/* Email */}
             <div>
               <label className="block text-[#455230] font-medium mb-2">
@@ -121,7 +142,7 @@ function Login() {
               </label>
 
               <div className="flex items-center border border-[#9BA685] rounded-lg px-3 bg-white">
-                <Mail size={19} className="text-[#637545}" />
+                <Mail size={19} className="text-[#637545]" />
 
                 <input
                   type="email"
@@ -180,9 +201,8 @@ function Login() {
               disabled={isSubmitting}
               className="w-full bg-[#637545] text-white py-3 rounded-lg font-semibold hover:bg-[#455230] transition duration-300 disabled:opacity-60"
             >
-              Login
+              {isSubmitting ? "Logging in..." : "Login"}
             </button>
-
           </form>
 
           {/* Register Link */}
@@ -195,7 +215,6 @@ function Login() {
               Register
             </Link>
           </p>
-
         </div>
       </div>
     </div>

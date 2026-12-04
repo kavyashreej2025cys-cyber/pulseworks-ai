@@ -27,6 +27,7 @@ const uploadToCloudinary = (file) => {
     });
 };
 
+
 // Create a task
 const createNewTask = async (req, res) => {
     const uploadedFiles = [];
@@ -146,7 +147,10 @@ const createNewTask = async (req, res) => {
                     resource_type: file.resourceType || "image"
                 });
             } catch (cleanupError) {
-                console.error("Cloudinary cleanup failed:", cleanupError.message);
+                console.error(
+                    "Cloudinary cleanup failed:",
+                    cleanupError.message
+                );
             }
         }
 
@@ -156,6 +160,7 @@ const createNewTask = async (req, res) => {
         });
     }
 };
+
 
 // Assign multiple employees to an existing task
 const assignEmployeesToTask = async (req, res) => {
@@ -181,8 +186,10 @@ const assignEmployeesToTask = async (req, res) => {
         // Remove duplicate IDs
         const uniqueIds = [...new Set(employeeIds)];
 
-        if (!uniqueIds.every(id => typeof id === "string" &&
-            /^[0-9a-fA-F]{24}$/.test(id))) {
+        if (!uniqueIds.every(id =>
+            typeof id === "string" &&
+            /^[0-9a-fA-F]{24}$/.test(id)
+        )) {
             return res.status(400).json({
                 success: false,
                 message: "One or more employee IDs are invalid"
@@ -201,7 +208,9 @@ const assignEmployeesToTask = async (req, res) => {
         }
 
         // Add selected employees without duplicating existing assignments
-        const existingIds = task.assignedEmployees.map(id => id.toString());
+        const existingIds = task.assignedEmployees.map(
+            id => id.toString()
+        );
 
         const newIds = uniqueIds.filter(
             id => !existingIds.includes(id)
@@ -230,10 +239,30 @@ const assignEmployeesToTask = async (req, res) => {
     }
 };
 
-// Get all tasks (admin only)
+
+// Get tasks according to user permissions
 const getTasks = async (req, res) => {
     try {
-        const tasks = await Task.find()
+        const isAdmin = req.user.role === "admin";
+
+        let filter = {};
+
+        if (!isAdmin) {
+            const employee = await Employee.findOne({
+                email: req.user.email
+            }).select("_id");
+
+            filter = {
+                $or: [
+                    { createdBy: req.user._id },
+                    ...(employee
+                        ? [{ assignedEmployees: employee._id }]
+                        : [])
+                ]
+            };
+        }
+
+        const tasks = await Task.find(filter)
             .populate("assignedEmployees", "name email role")
             .populate("project", "name dueDate")
             .populate("createdBy", "name email")
@@ -253,7 +282,8 @@ const getTasks = async (req, res) => {
     }
 };
 
-// Update task status (admin only for now)
+
+// Update task status
 const updateTaskStatus = async (req, res) => {
     try {
         const { status } = req.body;
@@ -304,58 +334,136 @@ const updateTaskStatus = async (req, res) => {
 // Update task details
 const updateTask = async (req, res) => {
     try {
-        const { title, description, priority, status, dueDate, project } = req.body;
+        const {
+            title,
+            description,
+            priority,
+            status,
+            dueDate,
+            project
+        } = req.body;
+
         if (project && !(await Project.findById(project))) {
-            return res.status(404).json({ success: false, message: "Project not found" });
+            return res.status(404).json({
+                success: false,
+                message: "Project not found"
+            });
         }
+
         const task = await Task.findByIdAndUpdate(
             req.params.id,
-            { title, description, priority, status, dueDate, project: project || null },
+            {
+                title,
+                description,
+                priority,
+                status,
+                dueDate,
+                project: project || null
+            },
             { new: true, runValidators: true }
         )
             .populate("assignedEmployees", "name email role")
             .populate("project", "name dueDate")
             .populate("createdBy", "name email");
-        if (!task) return res.status(404).json({ success: false, message: "Task not found" });
-        return res.json({ success: true, message: "Task updated successfully", task });
+
+        if (!task) {
+            return res.status(404).json({
+                success: false,
+                message: "Task not found"
+            });
+        }
+
+        return res.json({
+            success: true,
+            message: "Task updated successfully",
+            task
+        });
+
     } catch (error) {
-        return res.status(400).json({ success: false, message: error.message || "Failed to update task" });
+        return res.status(400).json({
+            success: false,
+            message: error.message || "Failed to update task"
+        });
     }
 };
+
 
 // Delete task and its Cloudinary attachments
 const deleteTask = async (req, res) => {
     try {
         const task = await Task.findById(req.params.id);
-        if (!task) return res.status(404).json({ success: false, message: "Task not found" });
+
+        if (!task) {
+            return res.status(404).json({
+                success: false,
+                message: "Task not found"
+            });
+        }
+
         for (const file of task.attachments || []) {
             try {
-                await cloudinary.uploader.destroy(file.publicId, { resource_type: file.resourceType || "image" });
+                await cloudinary.uploader.destroy(file.publicId, {
+                    resource_type: file.resourceType || "image"
+                });
             } catch (error) {
-                console.error("Cloudinary file deletion failed:", error.message);
+                console.error(
+                    "Cloudinary file deletion failed:",
+                    error.message
+                );
             }
         }
+
         await task.deleteOne();
-        return res.json({ success: true, message: "Task deleted successfully" });
+
+        return res.json({
+            success: true,
+            message: "Task deleted successfully"
+        });
+
     } catch (error) {
-        return res.status(500).json({ success: false, message: error.message || "Failed to delete task" });
+        return res.status(500).json({
+            success: false,
+            message: error.message || "Failed to delete task"
+        });
     }
 };
+
 
 // Remove one employee assignment
 const removeEmployeeFromTask = async (req, res) => {
     try {
         const task = await Task.findByIdAndUpdate(
             req.params.id,
-            { $pull: { assignedEmployees: req.params.employeeId } },
+            {
+                $pull: {
+                    assignedEmployees: req.params.employeeId
+                }
+            },
             { new: true }
-        ).populate("assignedEmployees", "name email role").populate("project", "name dueDate");
-        if (!task) return res.status(404).json({ success: false, message: "Task not found" });
-        return res.json({ success: true, task });
+        )
+            .populate("assignedEmployees", "name email role")
+            .populate("project", "name dueDate");
+
+        if (!task) {
+            return res.status(404).json({
+                success: false,
+                message: "Task not found"
+            });
+        }
+
+        return res.json({
+            success: true,
+            task
+        });
+
     } catch (error) {
-        return res.status(400).json({ success: false, message: error.message });
+        return res.status(400).json({
+            success: false,
+            message: error.message
+        });
     }
 };
+
 
 module.exports = {
     createNewTask,
